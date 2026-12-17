@@ -20,7 +20,7 @@ mupi/
 └── worker/             Cloudflare Workers 백엔드
     ├── src/index.js    REST API (rooms / messages / summary / upload / files / health)
     ├── schema.sql      D1(SQLite) 테이블 + 기본 방 4개 시드
-    ├── wrangler.toml   D1·R2 바인딩 설정 예시
+    ├── wrangler.toml   D1·KV(파일 저장소) 바인딩 설정, R2 전환 예시 포함
     └── package.json
 ```
 
@@ -87,14 +87,18 @@ npx wrangler d1 execute mupi-db --file=./schema.sql --remote
 - `rooms`, `messages`, `summaries` 테이블이 만들어지고 `🎨 웹툰 연재`, `✍️ 블로그·유튜브`, `🎓 강사·수업`, `💬 자유 회의` 4개 방이 들어갑니다.
 - 나중에 다시 실행해도 안전합니다(`IF NOT EXISTS`, `INSERT OR IGNORE`).
 
-### 4) R2 버킷 만들기 — 이미지·파일 저장소 (20초)
+### 4) 파일 저장소 — 기본은 KV(무료·결제수단 불필요), 원하면 R2 (20초)
+
+기본 배포는 **Workers KV**를 이미지·파일 저장소로 씁니다. KV는 무료 플랜에서 결제수단 없이 바로 쓸 수 있고(`wrangler.toml`에 이미 연결돼 있음) 설정할 것이 없습니다.
+
+R2로 옮기고 싶을 때만 아래를 하세요. R2는 대시보드에서 **Activate R2**(PayPal 등 결제수단 연결, 월 10GB까지 무료·초과분만 과금)를 먼저 해야 버킷이 만들어집니다.
 
 ```powershell
 npx wrangler r2 bucket create mupi-files
 ```
 
-- `wrangler.toml`의 `bucket_name = "mupi-files"`와 이름이 같으면 그대로 두면 됩니다.
-- R2를 쓰지 않아도 글 대화는 되지만, 사진·파일 첨부는 R2가 있어야 동작합니다.
+- 만든 뒤 `wrangler.toml`의 `[[r2_buckets]]` 세 줄 주석을 풀고 `npx wrangler deploy`를 다시 실행하면, 이후 파일은 R2에 저장됩니다(KV는 그대로 둬도 됨).
+- R2 바인딩(`env.BUCKET`)이 있으면 R2를, 없으면 KV(`env.KV`)를 자동으로 씁니다. 둘 다 없으면 글 대화만 되고 첨부는 503으로 거절됩니다.
 
 ### 5) (권장) 방 접근 키 정하기 (1분)
 
@@ -144,7 +148,8 @@ npx wrangler login
 npx wrangler d1 create mupi-db
 # → 나온 database_id를 wrangler.toml에 붙여넣기
 npx wrangler d1 execute mupi-db --file=./schema.sql --remote
-npx wrangler r2 bucket create mupi-files
+# 파일 저장소는 wrangler.toml의 KV 바인딩이 이미 처리합니다(결제수단 불필요)
+# R2로 옮길 때만: npx wrangler r2 bucket create mupi-files  (대시보드에서 Activate R2 먼저)
 npx wrangler secret put AUTH_TOKEN        # (선택) 접근 키
 npx wrangler deploy
 ```
@@ -190,7 +195,7 @@ npx wrangler dev        # http://localhost:8787 에서 API가 뜹니다
 | POST | `/api/rooms/:id/messages` | 메시지 보내기 `{ "sender", "sender_name", "type", "text", "file" }` |
 | GET | `/api/rooms/:id/summary` | 회의 요약 가져오기 |
 | PUT | `/api/rooms/:id/summary` | 회의 요약 저장 `{ "summary", "decisions": [], "todos": [] }` |
-| POST | `/api/upload` | 파일 업로드 (`multipart/form-data`, 필드 `file`) → R2에 저장 |
+| POST | `/api/upload` | 파일 업로드 (`multipart/form-data`, 필드 `file`) → R2(없으면 KV)에 저장 |
 | GET | `/api/files/:key` | 업로드한 파일 내려받기 (`?download=1` 이면 첨부로) |
 
 - 인증: Worker에 `AUTH_TOKEN`을 설정했다면 `Authorization: Bearer <키>` 또는 `X-API-Key: <키>` 헤더를 보냅니다.
@@ -227,7 +232,7 @@ curl -X PUT "https://mupi-api.<서브도메인>.workers.dev/api/rooms/webtoon/su
 | 401 접근 키가 필요해요 | Worker에 `AUTH_TOKEN`이 설정되어 있습니다. ⚙️ → 방 접근 키 입력 후 저장 |
 | "D1 테이블이 없어요" | `npx wrangler d1 execute mupi-db --file=./schema.sql --remote` 를 다시 실행 |
 | "D1 바인딩(DB)이 설정되지 않았어요" | `wrangler.toml`의 `database_id`가 본인 D1 값인지 확인 후 `npx wrangler deploy` 다시 실행 |
-| 사진·파일 첨부가 안 됨 | R2 버킷(`mupi-files`)을 만들었는지, `wrangler.toml`의 `bucket_name`과 같은지 확인 |
+| 사진·파일 첨부가 안 됨 | `wrangler.toml`의 `[[kv_namespaces]]`(또는 R2를 쓸 땐 `[[r2_buckets]]`) 바인딩이 살아 있는지 확인 후 `npx wrangler deploy` 다시 실행 |
 | CORS 오류 | `wrangler.toml`의 `CORS_ORIGIN`을 비워 두면 모든 출처를 허용합니다. 지정했다면 `https://bonitajo.github.io`가 포함됐는지 확인 |
 | GitHub Pages에 아직 안 뜸 | 푸시 후 반영까지 1~2분 걸릴 수 있습니다. `https://bonitajo.github.io/mupi/index.html` 직접 열어 보기 |
 | 예전 화면이 보임 | 강력 새로고침(Ctrl+Shift+R) |
@@ -241,5 +246,5 @@ curl -X PUT "https://mupi-api.<서브도메인>.workers.dev/api/rooms/webtoon/su
 - **접근 키(AUTH_TOKEN) 설정을 권장합니다.** 저장소가 공개이므로 키는 파일이 아니라 `npx wrangler secret put AUTH_TOKEN`과 웹앱 ⚙️ 설정(localStorage)에만 둡니다.
 - 웹앱 ⚙️의 방 접근 키는 그 브라우저에만 저장되며, GitHub에 올라가지 않습니다.
 - Cloudflare 무료 플랜(Workers 요청 수, D1 저장·읽기, R2 10GB 저장 등) 범위 안에서 개인·소규모 협업 용도로 쓸 수 있습니다. 사용량이 궁금하면 Cloudflare 대시보드에서 확인하세요.
-- 업로드 파일은 R2에 누적됩니다. 큰 파일은 기본 20MB까지 올릴 수 있고, `wrangler.toml`의 `MAX_UPLOAD_BYTES`로 조정할 수 있습니다.
+- 업로드 파일은 KV(또는 R2를 켜면 R2)에 누적됩니다. 큰 파일은 기본 20MB까지 올릴 수 있고, `wrangler.toml`의 `MAX_UPLOAD_BYTES`로 조정할 수 있습니다.
 - 개인정보가 담긴 대화·파일은 방 접근 키를 걸고 공유 범위를 관리하세요.

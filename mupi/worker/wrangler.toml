@@ -1,5 +1,5 @@
 # =====================================================================
-# 뮤피 회의실 API — Cloudflare Workers + D1 + R2
+# 뮤피 회의실 API — Cloudflare Workers + D1 (+ 파일 저장소)
 # 사용: cd mupi/worker && npx wrangler deploy
 # =====================================================================
 name = "mupi-api"
@@ -7,21 +7,28 @@ main = "src/index.js"
 compatibility_date = "2025-10-01"
 workers_dev = true
 
-# 1) `npx wrangler d1 create mupi-db` 실행 후 출력된 database_id 를 아래에 붙여넣으세요.
+# 1) D1 데이터베이스 (rooms / messages / summaries)
 [[d1_databases]]
 binding = "DB"
 database_name = "mupi-db"
-database_id = "여기에_D1_database_id_입력"
+database_id = "058d34ef-27d9-497c-b7f1-95a4671fd8b3"
 
-# 2) `npx wrangler r2 bucket create mupi-files` 실행 후 이름만 맞추면 됩니다.
-[[r2_buckets]]
-binding = "BUCKET"
-bucket_name = "mupi-files"
+# 2) 파일 저장소 — 기본은 KV (무료, 결제수단 불필요)
+#    Worker는 env.BUCKET(R2)이 있으면 R2를 쓰고, 없으면 env.KV를 씁니다.
+[[kv_namespaces]]
+binding = "KV"
+id = "0c58b2bacc7e48dc9e3fead941a63bf6"
 
-# 3) 선택 설정 (환경 변수)
+# 3) R2 로 전환하려면: 대시보드 R2 에서 Activate R2(결제수단 연결) 후
+#    `npx wrangler r2 bucket create mupi-files` 를 실행하고 아래 두 줄의 주석을 해제하세요.
+#    (R2 바인딩이 있으면 파일은 R2에 저장되고, KV는 그대로 둬도 됩니다.)
+# [[r2_buckets]]
+# binding = "BUCKET"
+# bucket_name = "mupi-files"
+
+# 4) 환경 변수
 [vars]
 # 접근 키(AUTH_TOKEN)는 여기 쓰지 말고 `npx wrangler secret put AUTH_TOKEN` 으로 넣으세요.
 # 비워 두면 인증 없이 열린 서버가 됩니다.
-#
-# CORS_ORIGIN = "https://bonitajo.github.io"   # 지정하지 않으면 모든 출처 허용(*)
-# MAX_UPLOAD_BYTES = "20971520"               # 최대 업로드 크기(바이트), 기본 20MB
+CORS_ORIGIN = "https://bonitajo.github.io"
+MAX_UPLOAD_BYTES = "20971520"   # 최대 업로드 크기(바이트), 기본 20MB

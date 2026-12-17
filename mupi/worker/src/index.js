@@ -9,7 +9,7 @@
    인증: 환경변수 AUTH_TOKEN 이 설정돼 있으면
          Authorization: Bearer <키> | X-API-Key: <키> | ?key=<키> 를 검사합니다.
          설정하지 않으면 누구나 열람 가능한 오픈 서버로 동작합니다.
-   바인딩: env.DB (D1), env.BUCKET (R2)
+   바인딩: env.DB (D1), 파일 저장소는 env.BUCKET (R2) 또는 env.KV (Workers KV)
    ===================================================================== */
 
 const JSON_HEADERS = { 'Content-Type': 'application/json; charset=utf-8' };
@@ -274,8 +274,8 @@ async function putSummary(request, env, roomId, cors) {
 /* ------------------------------------------------------------ 핸들러: files (R2) */
 
 async function uploadFile(request, url, env, cors) {
-  if (!env.BUCKET) {
-    return fail('R2 버킷(binding: BUCKET)이 설정되지 않았어요. wrangler.toml과 버킷 생성을 확인해 주세요.', 503, cors);
+  if (!env.BUCKET && !env.KV) {
+    return fail('파일 저장소(binding: BUCKET 또는 KV)가 설정되지 않았어요. wrangler.toml을 확인해 주세요.', 503, cors);
   }
   const contentType = request.headers.get('Content-Type') || '';
   if (!/multipart\/form-data/i.test(contentType)) {
@@ -300,10 +300,17 @@ async function uploadFile(request, url, env, cors) {
   const mime = file.type || 'application/octet-stream';
   const buf = await file.arrayBuffer();
 
-  await env.BUCKET.put(key, buf, {
-    httpMetadata: { contentType: mime, contentDisposition: 'inline' },
-    customMetadata: { name: encodeURIComponent(originalName) },
-  });
+  if (env.BUCKET) {
+    await env.BUCKET.put(key, buf, {
+      httpMetadata: { contentType: mime, contentDisposition: 'inline' },
+      customMetadata: { name: encodeURIComponent(originalName) },
+    });
+  } else {
+    /* R2가 없을 때의 무료 저장소 (Workers KV) */
+    await env.KV.put(key, buf, {
+      metadata: { contentType: mime, name: encodeURIComponent(originalName) },
+    });
+  }
 
   return json({
     ok: true,
@@ -318,18 +325,36 @@ async function uploadFile(request, url, env, cors) {
 }
 
 async function getFile(keyEncoded, url, env, cors) {
-  if (!env.BUCKET) return fail('R2 버킷(binding: BUCKET)이 설정되지 않았어요.', 503, cors);
+  if (!env.BUCKET && !env.KV) return fail('파일 저장소(binding: BUCKET 또는 KV)가 설정되지 않았어요.', 503, cors);
 
   let key;
   try { key = decodeURIComponent(keyEncoded); } catch (_) { key = keyEncoded; }
   if (!key || key.includes('..')) return fail('잘못된 파일 경로예요.', 400, cors);
 
-  const obj = await env.BUCKET.get(key);
-  if (!obj) return fail('파일을 찾을 수 없어요.', 404, cors);
+  let body = null;
+  let contentType = 'application/octet-stream';
+  let etag = null;
+  let storedName = '';
+
+  if (env.BUCKET) {
+    const obj = await env.BUCKET.get(key);
+    if (!obj) return fail('파일을 찾을 수 없어요.', 404, cors);
+    body = obj.body;
+    contentType = (obj.httpMetadata && obj.httpMetadata.contentType) || contentType;
+    etag = obj.httpEtag || null;
+    storedName = obj.customMetadata && obj.customMetadata.name ? String(obj.customMetadata.name) : '';
+  } else {
+    const got = await env.KV.getWithMetadata(key, { type: 'arrayBuffer' });
+    if (!got || !got.value) return fail('파일을 찾을 수 없어요.', 404, cors);
+    body = got.value;
+    const meta = got.metadata || {};
+    contentType = meta.contentType || contentType;
+    storedName = meta.name ? String(meta.name) : '';
+  }
 
   let name = '';
   try {
-    name = obj.customMetadata && obj.customMetadata.name ? decodeURIComponent(obj.customMetadata.name) : '';
+    name = storedName ? decodeURIComponent(storedName) : '';
   } catch (_) { name = ''; }
   if (!name) name = key.split('/').pop() || 'file';
 
@@ -338,12 +363,12 @@ async function getFile(keyEncoded, url, env, cors) {
   const safeName = name.replace(/[\r\n"\\]/g, '_');
 
   const headers = new Headers(cors);
-  headers.set('Content-Type', (obj.httpMetadata && obj.httpMetadata.contentType) || 'application/octet-stream');
+  headers.set('Content-Type', contentType);
   headers.set('Cache-Control', 'public, max-age=31536000, immutable');
-  if (obj.httpEtag) headers.set('ETag', obj.httpEtag);
+  if (etag) headers.set('ETag', etag);
   headers.set('Content-Disposition', `${disposition}; filename="file${ext}"; filename*=UTF-8''${encodeURIComponent(safeName)}`);
 
-  return new Response(obj.body, { status: 200, headers });
+  return new Response(body, { status: 200, headers });
 }
 
 /* ------------------------------------------------------------ 라우터 */
@@ -381,6 +406,8 @@ export default {
         auth: !!String(env.AUTH_TOKEN || '').trim(),
         db: !!env.DB,
         r2: !!env.BUCKET,
+        kv: !!env.KV,
+        storage: env.BUCKET ? 'r2' : (env.KV ? 'kv' : null),
         activity,
       }, 200, cors);
     }
