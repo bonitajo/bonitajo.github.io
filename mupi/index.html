@@ -154,12 +154,12 @@
 
       <label class="field">
         <span>백엔드 API URL (Cloudflare Worker 주소)</span>
-        <input id="apiUrlInput" type="url" placeholder="https://mupi-api.내서브도메인.workers.dev" spellcheck="false" autocomplete="off" inputmode="url">
-        <small>Worker를 배포하면 받는 주소예요. <code>/api</code>는 자동으로 붙여 줍니다. 비워 두면 이 사이트의 <code>/api</code> 주소를 먼저 확인하고, 없으면 로컬 체험 모드로 열려요.</small>
+        <input id="apiUrlInput" type="url" placeholder="https://mupi-api.bonitajo21.workers.dev" spellcheck="false" autocomplete="off" inputmode="url">
+        <small>기본 서버 주소가 미리 채워져 있어요. <code>/api</code>는 자동으로 붙여 줍니다. 이 브라우저에만 저장하는 <b>로컬 체험 모드</b>로 쓰려면 아래 <b>로컬 체험 모드로 전환</b>을 누르세요.</small>
       </label>
 
       <label class="field">
-        <span>방 접근 키 <em>(선택 · Worker에 AUTH_TOKEN을 설정한 경우)</em></span>
+        <span>방 접근 키 <em>(실서버 연결에 필요 · Worker의 AUTH_TOKEN)</em></span>
         <div class="key-row">
           <input id="tokenInput" type="password" placeholder="접근 키(비밀번호)" autocomplete="off" spellcheck="false">
           <button class="btn small" id="toggleTokenBtn" type="button">보기</button>

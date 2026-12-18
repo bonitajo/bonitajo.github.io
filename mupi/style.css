@@ -496,6 +496,13 @@ a { color: #1D4ED8; }
   color: #047857;
 }
 .conn-pill.server .cp-dot { background: #10B981; }
+.conn-pill.auth {
+  border-style: solid;
+  border-color: #FDE68A;
+  background: #FFFBEB;
+  color: #92400E;
+}
+.conn-pill.auth .cp-dot { background: #F59E0B; animation: pulseDot 1.8s ease-in-out infinite; }
 .conn-pill.local .cp-dot { animation: pulseDot 1.8s ease-in-out infinite; }
 
 @keyframes pulseDot {
@@ -784,6 +791,7 @@ a { color: #1D4ED8; }
 .ce-emoji { font-size: 46px; line-height: 1; margin-bottom: 6px; }
 .chat-empty h3 { margin: 0; font-size: 16.5px; font-weight: 800; color: #2E455C; letter-spacing: -0.2px; }
 .chat-empty p { margin: 4px 0 0; font-size: 13px; color: #4E6478; line-height: 1.6; max-width: 420px; }
+.chat-empty p code { background: #EEF3F9; padding: 1px 5px; border-radius: 5px; font-size: 11.5px; word-break: break-all; }
 .chat-empty .btn { margin-top: 16px; }
 .ce-chips { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; justify-content: center; }
 .ce-chip {
@@ -1333,6 +1341,7 @@ a { color: #1D4ED8; }
 .mode-box b { font-size: 13px; }
 .mode-box.local { background: #FFF8DB; border: 1px solid #F4E08A; color: #6B5410; }
 .mode-box.server { background: #ECFDF5; border: 1px solid #A7F3D0; color: #065F46; }
+.mode-box.auth { background: #FFFBEB; border: 1px solid #FDE68A; color: #92400E; }
 .mode-box code { background: rgba(255, 255, 255, .6); padding: 1px 5px; border-radius: 5px; font-size: 11px; word-break: break-all; }
 
 .field { display: block; margin-bottom: 14px; }

@@ -10,6 +10,7 @@
   const LS_SETTINGS = 'mupi.settings.v1';
   const LS_LOCAL = 'mupi.local.v1';
   const LS_UI = 'mupi.ui.v1';
+  const DEFAULT_API_URL = 'https://mupi-api.bonitajo21.workers.dev';
   const HEALTH_TIMEOUT = 2500;
   const POLL_MS = 5000;
   const MAX_UPLOAD = 20 * 1024 * 1024;
@@ -255,6 +256,13 @@
     return u;
   }
 
+  // 저장된 서버 주소가 없거나 비어 있으면 기본 서버(성훈님 뮤피 회의실 Worker)를 쓴다.
+  // 설정에서 '로컬 체험 모드로 전환'을 누른 경우(forceLocal)에만 기본 서버를 쓰지 않는다.
+  function effectiveApiUrl(cfg) {
+    if (cfg.forceLocal) return '';
+    return normalizeApiBase(cfg.apiUrl) || normalizeApiBase(DEFAULT_API_URL);
+  }
+
   /* ------------------------------------------------------------------ 로컬 체험 저장소 */
   function saveLocal(data) {
     try {
@@ -481,9 +489,10 @@
   }
 
   async function detectServer(cfg) {
-    const manual = normalizeApiBase(cfg.apiUrl);
+    const saved = normalizeApiBase(cfg.apiUrl);
+    const manual = effectiveApiUrl(cfg);
     const candidates = [];
-    if (manual) candidates.push({ base: manual, source: 'manual' });
+    if (manual) candidates.push({ base: manual, source: saved ? 'manual' : 'default' });
     if (!cfg.forceLocal && (location.protocol === 'http:' || location.protocol === 'https:')) {
       const originBase = location.origin + '/api';
       if (!manual || manual !== originBase) candidates.push({ base: originBase, source: 'origin' });
@@ -768,8 +777,12 @@
 
   function renderModeBadge() {
     const pill = el.connPill;
-    pill.classList.remove('local', 'server');
-    if (S.mode === 'server') {
+    pill.classList.remove('local', 'server', 'auth');
+    if (S.mode === 'server' && S.authNeeded) {
+      pill.classList.add('auth');
+      pill.innerHTML = '<i class="cp-dot" aria-hidden="true"></i><span><span class="cp-short">🔑 접근 키 필요</span><span class="cp-long"> · 설정에서 입력</span></span>';
+      pill.title = `실서버(${S.apiBase})에 방 접근 키가 필요해요. 클릭해서 방 접근 키를 입력하세요.`;
+    } else if (S.mode === 'server') {
       pill.classList.add('server');
       pill.innerHTML = '<i class="cp-dot" aria-hidden="true"></i><span><span class="cp-short">실서버</span><span class="cp-long"> 연결됨</span></span>';
       pill.title = `실서버 모드 · ${S.apiBase} (클릭하면 설정을 엽니다)`;
@@ -870,11 +883,20 @@
   }
 
   function authNeededHtml() {
+    const serverLabel = (S.apiBase || normalizeApiBase(DEFAULT_API_URL)).replace(/\/api$/i, '');
+    if (S.token) {
+      return `<div class="chat-empty">
+        <div class="ce-emoji" aria-hidden="true">🔑</div>
+        <h3>방 접근 키가 맞지 않아요</h3>
+        <p>저장된 접근 키로 서버(<code>${esc(serverLabel)}</code>)에 들어가지 못했어요.<br>⚙️ 설정에서 방 접근 키를 다시 확인해 주세요.</p>
+        <button class="btn primary" type="button" data-action="open-settings">🔑 설정 열기</button>
+      </div>`;
+    }
     return `<div class="chat-empty">
       <div class="ce-emoji" aria-hidden="true">🔑</div>
-      <h3>이 서버는 접근 키가 필요해요</h3>
-      <p>서버에 AUTH_TOKEN이 설정되어 있어요. ⚙️ 설정에서 방 접근 키를 입력하고 저장해 주세요.</p>
-      <button class="btn primary" type="button" data-action="open-settings">⚙️ 설정 열기</button>
+      <h3>접근 키만 입력하면 바로 연결돼요</h3>
+      <p>기본 서버(<code>${esc(serverLabel)}</code>)가 방 접근 키(AUTH_TOKEN)를 요구해요.<br>⚙️ 설정에서 <b>방 접근 키</b>를 입력하고 저장하면 돼요. 서버 주소는 이미 채워져 있어요.</p>
+      <button class="btn primary" type="button" data-action="open-settings">🔑 방 접근 키 입력하기</button>
     </div>`;
   }
 
@@ -1171,7 +1193,7 @@
   function handleLoadError(e) {
     if (e && e.status === 401) {
       S.authNeeded = true;
-      toast('접근 키가 필요해요. ⚙️ 설정에서 방 접근 키를 입력해 주세요.', 'warn');
+      toast('방 접근 키가 필요해요. ⚙️ 설정에서 확인해 주세요.', 'warn');
     } else {
       toast('불러오지 못했어요: ' + (e && e.message ? e.message : e), 'err');
     }
@@ -1572,24 +1594,50 @@
   /* ------------------------------------------------------------------ 설정 모달 */
   function renderSettingsModeBox(extra) {
     const box = el.settingsModeBox;
-    if (S.mode === 'server') {
+    if (S.mode === 'server' && S.authNeeded) {
+      box.className = 'mode-box auth';
+      box.innerHTML = `<span aria-hidden="true">🔑</span><div><b>실서버에 연결됐고, 방 접근 키만 남았어요.</b><br><code>${esc(S.apiBase)}</code><br>아래 <b>방 접근 키</b>를 입력하고 <b>저장</b>을 누르면 바로 연결돼요.${S.token ? '<br>지금 저장된 키로는 들어가지 못했어요. 키를 다시 확인해 주세요.' : ''}${extra ? '<br>' + esc(extra) : ''}</div>`;
+    } else if (S.mode === 'server') {
       box.className = 'mode-box server';
       box.innerHTML = `<span aria-hidden="true">✅</span><div><b>지금은 실서버 모드예요.</b><br><code>${esc(S.apiBase)}</code>${S.serverInfo && S.serverInfo.auth ? '<br>이 서버는 접근 키(AUTH_TOKEN)가 필요해요.' : ''}${extra ? '<br>' + esc(extra) : ''}</div>`;
     } else {
       box.className = 'mode-box local';
-      box.innerHTML = `<span aria-hidden="true">🧪</span><div><b>지금은 로컬 체험 모드예요.</b><br>대화·사진·요약이 이 브라우저(localStorage)에만 저장돼요. 아래에 Cloudflare Worker API 주소를 넣으면 실서버로 바뀌어요.${extra ? '<br>' + esc(extra) : ''}</div>`;
+      box.innerHTML = `<span aria-hidden="true">🧪</span><div><b>지금은 로컬 체험 모드예요.</b><br>대화·사진·요약이 이 브라우저(localStorage)에만 저장돼요. 아래 서버 주소(기본값 <code>${esc(DEFAULT_API_URL)}</code>)와 방 접근 키를 넣고 <b>저장</b>하면 실서버로 바뀌어요.${extra ? '<br>' + esc(extra) : ''}</div>`;
     }
   }
 
   function openSettings() {
     const cfg = loadSettings();
-    el.apiUrlInput.value = cfg.apiUrl || '';
+    el.apiUrlInput.value = (cfg.apiUrl || '').trim() || DEFAULT_API_URL;
     el.tokenInput.value = cfg.token || '';
     el.tokenInput.type = 'password';
     el.toggleTokenBtn.textContent = '보기';
     el.settingsTestResult.hidden = true;
     renderSettingsModeBox();
     showModal('settingsModal');
+    if (S.mode === 'server' && S.authNeeded) {
+      setTimeout(() => { try { el.tokenInput.focus(); } catch (_) { /* ignore */ } }, 80);
+    }
+  }
+
+  async function probeAuth(base, token) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), HEALTH_TIMEOUT);
+    try {
+      const res = await fetch(base + '/rooms', {
+        method: 'GET',
+        headers: token ? { Authorization: 'Bearer ' + token } : {},
+        signal: ctrl.signal,
+        cache: 'no-store',
+      });
+      if (res.ok) return { ok: true };
+      if (res.status === 401) return { ok: false, status: 401, error: '방 접근 키가 맞지 않아요 (401)' };
+      return { ok: false, status: res.status, error: `HTTP ${res.status}` };
+    } catch (e) {
+      return { ok: false, status: 0, error: e.name === 'AbortError' ? '응답 시간 초과' : '연결할 수 없음' };
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async function testConnectionFromModal() {
@@ -1615,26 +1663,60 @@
       for (const base of candidates) {
         const r = await probeHealth(base, token);
         if (r.ok) {
+          if (r.info.auth) {
+            // 이 서버는 접근 키를 확인해야 하므로 /rooms 로 키가 실제로 통하는지 확인한다
+            const a = await probeAuth(base, token);
+            if (!a.ok) {
+              last = `${base} → ${a.error}`;
+              continue;
+            }
+            out.className = 'test-result ok';
+            out.innerHTML = `✅ 연결 성공! <code>${esc(base)}</code><br>🔑 방 접근 키까지 확인됐어요. 아래 <b>저장</b>을 누르면 실서버로 연결돼요. · 서버 시각 ${esc(formatDateTime(r.info.time))}`;
+            return;
+          }
           out.className = 'test-result ok';
-          out.innerHTML = `✅ 연결 성공! <code>${esc(base)}</code><br>${r.info.auth ? '🔑 이 서버는 접근 키가 필요해요. 키를 입력했는지 확인해 주세요.' : '접근 키가 설정되지 않아 누구나 접근할 수 있는 서버예요.'} · 서버 시각 ${esc(formatDateTime(r.info.time))}`;
+          out.innerHTML = `✅ 연결 성공! <code>${esc(base)}</code><br>접근 키가 설정되지 않아 누구나 접근할 수 있는 서버예요. · 서버 시각 ${esc(formatDateTime(r.info.time))}`;
           return;
         }
         last = `${base} → ${r.error}`;
       }
       out.className = 'test-result err';
-      out.innerHTML = `❌ 연결하지 못했어요.<br>${esc(last)}<br><small>Worker 배포 주소와 네트워크를 확인해 주세요. 확인 경로: <code>/api/health</code></small>`;
+      if (/401/.test(last)) {
+        out.innerHTML = `🔑 서버에는 연결됐지만 방 접근 키가 맞지 않아요.<br>${esc(last)}<br><small>방 접근 키를 다시 확인해 주세요.</small>`;
+      } else {
+        out.innerHTML = `❌ 연결하지 못했어요.<br>${esc(last)}<br><small>Worker 배포 주소와 네트워크를 확인해 주세요. 확인 경로: <code>/api/health</code></small>`;
+      }
     } finally {
       el.settingsTestBtn.disabled = false;
     }
   }
 
   async function saveSettingsFromModal() {
-    const apiUrl = el.apiUrlInput.value.trim();
+    const apiUrl = el.apiUrlInput.value.trim() || DEFAULT_API_URL;
     const token = el.tokenInput.value.trim();
     saveSettingsToLS({ apiUrl, token, forceLocal: false });
-    hideModal('settingsModal');
+    const out = el.settingsTestResult;
     const res = await boot();
-    if (res.mode === 'server') toast('설정을 저장하고 실서버에 연결됐어요.', 'ok');
+    if (res.mode === 'server' && res.authNeeded) {
+      // 접근 키가 비었거나 틀린 경우: 모달을 열어 둔 채로 키를 고칠 수 있게 안내한다
+      renderSettingsModeBox();
+      out.hidden = false;
+      out.className = 'test-result err';
+      out.innerHTML = token
+        ? '🔑 방 접근 키가 맞지 않아요. 키를 다시 확인해 주세요.'
+        : '🔑 방 접근 키를 입력해 주세요. 서버 주소는 저장됐고, 키만 넣으면 바로 연결돼요.';
+      try { el.tokenInput.focus(); } catch (_) { /* ignore */ }
+      return;
+    }
+    if (res.mode !== 'server') {
+      renderSettingsModeBox();
+      out.hidden = false;
+      out.className = 'test-result err';
+      out.innerHTML = '❌ 서버에 연결하지 못했어요. 주소와 네트워크를 확인해 주세요. (지금은 로컬 체험 모드로 열려 있어요)'; 
+      return;
+    }
+    hideModal('settingsModal');
+    toast('설정을 저장하고 실서버에 연결됐어요.', 'ok');
   }
 
   async function useLocalFromModal() {
@@ -1765,13 +1847,16 @@
       }
     } else {
       enterLocal();
-      if (cfg.apiUrl && !cfg.forceLocal) {
-        toast(`서버에 연결하지 못해 로컬 체험 모드로 열었어요${det.reason ? ' (' + det.reason + ')' : ''}.`, 'warn');
+      if (!cfg.forceLocal) {
+        const label = normalizeApiBase(cfg.apiUrl) ? '서버' : '기본 서버';
+        toast(`${label}에 연결하지 못해 로컬 체험 모드로 열었어요${det.reason ? ' (' + det.reason + ')' : ''}.`, 'warn');
       }
     }
 
     if (S.mode === 'server' && S.authNeeded) {
-      toast('이 서버는 접근 키가 필요해요. ⚙️ 설정에서 방 접근 키를 입력해 주세요.', 'warn');
+      toast(S.token
+        ? '방 접근 키가 맞지 않아요. ⚙️ 설정에서 키를 다시 확인해 주세요.'
+        : '이 서버는 방 접근 키가 필요해요. ⚙️ 설정에서 키만 입력하고 저장하면 바로 연결돼요.', 'warn');
     }
 
     const want = loadUi().lastRoomId;
@@ -1783,7 +1868,7 @@
       await openRoomData(target.id);
     }
     if (S.mode === 'server' && serverOk) startPolling();
-    return { mode: S.mode };
+    return { mode: S.mode, authNeeded: S.authNeeded, serverOk };
   }
 
   /* ------------------------------------------------------------------ 사이드바 (모바일) */
