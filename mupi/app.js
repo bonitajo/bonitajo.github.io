@@ -11,7 +11,7 @@
   const LS_LOCAL = 'mupi.local.v1';
   const LS_UI = 'mupi.ui.v1';
   const DEFAULT_API_URL = 'https://mupi-api.bonitajo21.workers.dev';
-  const HEALTH_TIMEOUT = 2500;
+  const HEALTH_TIMEOUT = 6000;
   const POLL_MS = 5000;
   const MAX_UPLOAD = 20 * 1024 * 1024;
   const MAX_LOCAL_FILE = 2 * 1024 * 1024;
@@ -1631,7 +1631,7 @@
         cache: 'no-store',
       });
       if (res.ok) return { ok: true };
-      if (res.status === 401) return { ok: false, status: 401, error: '방 접근 키가 맞지 않아요 (401)' };
+      if (res.status === 401) return { ok: false, status: 401, error: token ? '방 접근 키가 맞지 않아요 (401)' : '방 접근 키가 필요해요 (401)' };
       return { ok: false, status: res.status, error: `HTTP ${res.status}` };
     } catch (e) {
       return { ok: false, status: 0, error: e.name === 'AbortError' ? '응답 시간 초과' : '연결할 수 없음' };
@@ -1662,30 +1662,31 @@
       let last = '';
       for (const base of candidates) {
         const r = await probeHealth(base, token);
-        if (r.ok) {
-          if (r.info.auth) {
-            // 이 서버는 접근 키를 확인해야 하므로 /rooms 로 키가 실제로 통하는지 확인한다
-            const a = await probeAuth(base, token);
-            if (!a.ok) {
-              last = `${base} → ${a.error}`;
-              continue;
-            }
-            out.className = 'test-result ok';
-            out.innerHTML = `✅ 연결 성공! <code>${esc(base)}</code><br>🔑 방 접근 키까지 확인됐어요. 아래 <b>저장</b>을 누르면 실서버로 연결돼요. · 서버 시각 ${esc(formatDateTime(r.info.time))}`;
+        if (!r.ok) {
+          last = `${base} → ${r.error}`;
+          continue;
+        }
+        if (r.info.auth) {
+          // 이 서버는 접근 키를 확인해야 하므로 /rooms 로 키가 실제로 통하는지 확인한다
+          const a = await probeAuth(base, token);
+          if (!a.ok) {
+            // 서버는 살아 있으니 다른 후보로 넘기지 않고 이 서버의 키 문제로 바로 안내한다
+            out.className = 'test-result err';
+            out.innerHTML = token
+              ? `🔑 서버(<code>${esc(base)}</code>)에는 연결됐지만 방 접근 키가 맞지 않아요.<br>${esc(a.error)}<br><small>방 접근 키를 다시 확인해 주세요.</small>`
+              : `🔑 서버(<code>${esc(base)}</code>)에는 연결됐어요. 아래 <b>방 접근 키</b>를 입력하고 다시 테스트해 보세요.<br>${esc(a.error)}`;
             return;
           }
           out.className = 'test-result ok';
-          out.innerHTML = `✅ 연결 성공! <code>${esc(base)}</code><br>접근 키가 설정되지 않아 누구나 접근할 수 있는 서버예요. · 서버 시각 ${esc(formatDateTime(r.info.time))}`;
+          out.innerHTML = `✅ 연결 성공! <code>${esc(base)}</code><br>🔑 방 접근 키까지 확인됐어요. 아래 <b>저장</b>을 누르면 실서버로 연결돼요. · 서버 시각 ${esc(formatDateTime(r.info.time))}`;
           return;
         }
-        last = `${base} → ${r.error}`;
+        out.className = 'test-result ok';
+        out.innerHTML = `✅ 연결 성공! <code>${esc(base)}</code><br>접근 키가 설정되지 않아 누구나 접근할 수 있는 서버예요. · 서버 시각 ${esc(formatDateTime(r.info.time))}`;
+        return;
       }
       out.className = 'test-result err';
-      if (/401/.test(last)) {
-        out.innerHTML = `🔑 서버에는 연결됐지만 방 접근 키가 맞지 않아요.<br>${esc(last)}<br><small>방 접근 키를 다시 확인해 주세요.</small>`;
-      } else {
-        out.innerHTML = `❌ 연결하지 못했어요.<br>${esc(last)}<br><small>Worker 배포 주소와 네트워크를 확인해 주세요. 확인 경로: <code>/api/health</code></small>`;
-      }
+      out.innerHTML = `❌ 연결하지 못했어요.<br>${esc(last)}<br><small>Worker 배포 주소와 네트워크를 확인해 주세요. 확인 경로: <code>/api/health</code></small>`;
     } finally {
       el.settingsTestBtn.disabled = false;
     }
